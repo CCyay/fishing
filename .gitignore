@@ -9,6 +9,8 @@ unpackage/
 # 原始输出留在本地就行。⚠ **量测脚本（`run-*.sh`）照旧要提交** ——
 # 台账和归档里直接给出「`bash tools/md-sim/run-xxx.sh`」当跑法，脚本丢了命令就指空。
 out-*.txt
+# sim.js 的基线格缓存（键含代码 md5 + 旋钮，自动失效）〔2026-12-01〕
+tools/md-sim/.base-cache/
 *-out.txt
 # 一次性探针（CRLF 那一轮：`^  \{$` 在 ripgrep 下返回 0 的查法）
 tools/md-sim/crlf-probe.txt

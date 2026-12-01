@@ -1,6 +1,8 @@
 // 一件技能一次量四个槽 + 斜率提示〔2026-11-10〕
 //
 //   node slots.js <技能 key> [-n 20000] [其余 sim.js one 的参数]      旋钮照常用环境变量传
+//   node slots.js <技能 key> --quick                                   设计阶段粗量：默认 4000 局（SE 约 0.3）〔2026-12-01〕
+//     四个槽本来就是 4 个进程并行，所以这儿**不加 -j**（再乘 4 就超了用户定的 ≤ 4 路）；基线格照样走 sim.js 的缓存
 //
 // 四个槽（这一轮定下来的标准口径）：
 //   A  = 封印师·旧 第 1 槽（lockold 0）    5 = 夜行法师旧形状不带常驻技 第 2 槽（nightoff 1）
@@ -15,8 +17,9 @@ const path = require('path')
 const SLOTS = [['A', 'lockold', 0], ['5', 'nightoff', 1], ['K', 'pondold', 2], ['♥', 'mirror', 0]]
 const key = process.argv[2]
 if (!key) { console.log('用法：node slots.js <技能 key> [-n 20000] [其余 sim.js one 的参数]'); process.exit(1) }
-const extra = process.argv.slice(3)
-if (extra.indexOf('-n') < 0) extra.push('-n', '20000')
+const QUICK = process.argv.indexOf('--quick') >= 0
+const extra = process.argv.slice(3).filter(function (a) { return a !== '--quick' })
+if (extra.indexOf('-n') < 0) extra.push('-n', QUICK ? '4000' : '20000')
 
 function runOne(slot) {
   const [name, role, at] = slot
@@ -59,4 +62,5 @@ Promise.all(SLOTS.map(runOne)).then(function (rs) {
   }
   const st = rs.find(function (r) { return r.stamp })
   if (st) console.log('  ' + st.stamp.replace(/^—— /, ''))
+  if (QUICK) console.log('  〔粗量 —— 上架前去掉 --quick 补满 20000 局〕')
 })

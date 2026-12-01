@@ -89,7 +89,10 @@ function parseArgs(argv) {
   const out = { _: [], n: 20000, seed: 1, role: DEFAULT_ROLE, slot: 0, special: false, proto: false, full: false }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
-    if (a === '-n') { out.n = parseInt(argv[++i], 10) }
+    if (a === '-n') { out.n = parseInt(argv[++i], 10); out.nSet = true }
+    // `-j N` / `--no-cache`：见 run() 上面那段「快速出数」
+    else if (a === '-j') { OPT.jobs = Math.max(1, Math.min(4, parseInt(argv[++i], 10) || 1)); out.jSet = true }
+    else if (a === '--no-cache') { OPT.cache = false }
     else if (a === '--seed') { out.seed = parseInt(argv[++i], 10) }
     else if (a === '--full') { out.full = true }
     else if (a === '--role') { out.role = argv[++i] }
@@ -153,7 +156,139 @@ function mappedDeck() {
   }).filter(function (c) { return c !== null })
 }
 
+// ---- 快速出数〔2026-12-01 用户：「设计技能时要能快速算出 X，决定加入游戏时才认真算」〕----
+//
+// 两样都**不改口径**，结果跟原先单线程逐位相同（每局的牌由 `seed + i` 定，跟谁跑、分几段跑无关）：
+//
+//   1. **基线格存盘**：双方都空的那一格跟技能无关，按「局数 + seed + 配装 + opts + rules / ai / sim 的 md5 + 设了的旋钮」
+//      存进 `.base-cache/`。代码或旋钮一变键就变，旧的自动不用。`--no-cache` 关掉。
+//   2. **`-j N` 分段并行**：一格的 n 局按 seed 切成 N 段给 worker 线程跑，合并时 diffs 照原顺序接。
+//      **默认 1** —— `run-*.sh` 那批脚本外面已经 xargs 开了 4 路，再乘 4 会卡死界面（用户定并行 ≤ 4 路）。
+//      `quick` 子命令默认 `-j 4`。
+//
+// `R.PROTO_STAT`（原型的诊断口，模块级累加器，各命令的「---- 诊断 ----」读它）也跟着走：worker 每段先清零、跑完送回增量，
+// 缓存文件里同样存那一格的增量 —— 不然并行 / 命中缓存时诊断段会少掉一截（2026-12-01 逐位对照时抓到的）。
+//
+// 合并只做加法：`run` 的汇总里全是计数 / 和（2026-12-01 逐行查过，没有 max / 赋值），浮点和（`*Psum`）
+// 因为相加顺序不同可能差在末位，那几个只是诊断口；X / D / 标准误只用整数分差，逐位相同。
+const WT = require('worker_threads')
+const OPT = { jobs: 1, cache: true }
+let POOL = []
+function pool(k) {
+  while (POOL.length < k) {
+    const w = new WT.Worker(__filename)
+    w.unref()
+    POOL.push(w)
+  }
+  return POOL.slice(0, k)
+}
+function mergeSum(a, b) {
+  for (const k of Object.keys(b)) {
+    if (k === 'diffs') a.diffs = a.diffs.concat(b.diffs)
+    else if (a[k] === undefined) a[k] = typeof b[k] === 'object' ? structuredClone(b[k]) : b[k]
+    else if (typeof b[k] === 'number') a[k] += b[k]
+    else if (b[k] !== null && typeof b[k] === 'object') mergeSum(a[k], b[k])
+  }
+  return a
+}
+function runPar(n, seed, mine, foe, o) {
+  const K = Math.min(OPT.jobs, n)
+  const ws = pool(K)
+  const flag = new Int32Array(new SharedArrayBuffer(4))
+  const ports = []
+  let start = 0
+  for (let k = 0; k < K; k++) {
+    const cnt = Math.floor(n / K) + (k < n % K ? 1 : 0)
+    const ch = new WT.MessageChannel()
+    ws[k].postMessage({ n: cnt, seed: seed + start, mine: mine, foe: foe, opts: o, flag: flag, port: ch.port2 }, [ch.port2])
+    ports.push(ch.port1)
+    start += cnt
+  }
+  for (;;) {
+    const v = Atomics.load(flag, 0)
+    if (v >= K) break
+    Atomics.wait(flag, 0, v)
+  }
+  const parts = ports.map(function (p) {
+    const m = WT.receiveMessageOnPort(p).message
+    p.close()
+    if (m.error) throw new Error('worker 里崩了：' + m.error)
+    return m
+  })
+  const proto = structuredClone(parts[0].proto)
+  for (let i = 1; i < parts.length; i++) mergeSum(proto, parts[i].proto)
+  return { sum: parts.map(function (m) { return m.sum }).reduce(mergeSum), proto: proto }
+}
+function zeroDeep(o) {
+  for (const k of Object.keys(o)) {
+    if (typeof o[k] === 'number') o[k] = 0
+    else if (o[k] !== null && typeof o[k] === 'object') zeroDeep(o[k])
+  }
+}
+// 单线程跑一格，顺手把这一格对 PROTO_STAT 的增量单独拿出来（主线程那份照常累加）
+function runSerialCapture(n, seed, mine, foe, o) {
+  const snap = structuredClone(R.PROTO_STAT)
+  zeroDeep(R.PROTO_STAT)
+  const sum = runSerial(n, seed, mine, foe, o)
+  const proto = structuredClone(R.PROTO_STAT)
+  mergeSum(R.PROTO_STAT, snap)
+  return { sum: sum, proto: proto }
+}
+function workerLoop() {
+  WT.parentPort.on('message', function (msg) {
+    let reply
+    try {
+      zeroDeep(R.PROTO_STAT)
+      reply = { sum: runSerial(msg.n, msg.seed, msg.mine, msg.foe, msg.opts), proto: R.PROTO_STAT }
+    } catch (e) { reply = { error: e && e.stack || String(e) } }
+    msg.port.postMessage(reply)
+    msg.port.close()
+    Atomics.add(msg.flag, 0, 1)
+    Atomics.notify(msg.flag, 0)
+  })
+}
+const CACHE_DIR = require('path').join(__dirname, '.base-cache')
+let CODE_KEY = null
+function baseCacheFile(n, seed, mine, foe, o) {
+  if (CODE_KEY === null) {
+    const S = require('./stamp.js')
+    CODE_KEY = [S.md5Of('rules.js'), S.md5Of('ai.js'), S.md5Of('sim.js')].concat(S.knobsSet()).join('|')
+  }
+  const key = require('crypto').createHash('md5')
+    .update(JSON.stringify([1, n, seed, mine, foe, o, CODE_KEY])).digest('hex')
+  return require('path').join(CACHE_DIR, key + '.json')
+}
+
 function run(n, seed, mine, foe, opts) {
+  const o = opts || {}
+  // deckFn 是函数，传不进 worker、也进不了缓存键 —— 那条（`cards` 命令）照旧单线程
+  if (o.deckFn) return runSerial(n, seed, mine, foe, o)
+  const empty = JSON.stringify(R.emptyLoadout())
+  const fs = require('fs')
+  const file = OPT.cache && JSON.stringify(mine) === empty && JSON.stringify(foe) === empty
+    ? baseCacheFile(n, seed, mine, foe, o) : null
+  if (file && fs.existsSync(file)) {
+    const hit = JSON.parse(fs.readFileSync(file, 'utf8'))
+    mergeSum(R.PROTO_STAT, hit.proto)
+    return hit.sum
+  }
+  if (OPT.jobs <= 1 && !file) return runSerial(n, seed, mine, foe, o)
+  let got
+  if (OPT.jobs > 1 && n > 1) {
+    got = runPar(n, seed, mine, foe, o)
+    mergeSum(R.PROTO_STAT, got.proto)
+  } else got = runSerialCapture(n, seed, mine, foe, o)
+  if (file) {
+    fs.mkdirSync(CACHE_DIR, { recursive: true })
+    // 先写临时文件再改名：slots.js 那种几个进程同时跑时，别让另一个读到写了一半的文件
+    const tmp = file + '.' + process.pid + '.tmp'
+    fs.writeFileSync(tmp, JSON.stringify(got))
+    fs.renameSync(tmp, file)
+  }
+  return got.sum
+}
+
+function runSerial(n, seed, mine, foe, opts) {
   const o = opts || {}
   const sum = {
     games: 0, plays: [0, 0], catches: [0, 0], caught: [0, 0],
@@ -4752,6 +4887,14 @@ function main() {
   const cmd = args._[0] || 'base'
   if (cmd === 'base') return cmdBase(args)
   if (cmd === 'one') return cmdOne(args)
+  // quick：设计阶段的粗量 = `one` + 默认 4000 局 + 默认 -j 4〔2026-12-01〕。口径跟 `one` 完全一样，只是局数少
+  if (cmd === 'quick') {
+    if (!args.nSet) args.n = 4000
+    if (!args.jSet) OPT.jobs = 4
+    cmdOne(args)
+    console.log('\n  〔粗量：' + args.n + ' 局 · -j ' + OPT.jobs + ' —— 上架前用 `one` 或 `slots.js` 补满 20000 局〕')
+    return
+  }
   if (cmd === 'all') return cmdAll(args)
   if (cmd === 'pair') return cmdPair(args)
   if (cmd === 'rolesmed') return cmdRolesmed(args)
@@ -4769,5 +4912,10 @@ function main() {
 }
 
 // 跑完在输出最后印「哪一版代码、开了哪些旋钮」（stamp.js）〔2026-11-10〕
-require('./stamp.js').printOnExit()
-main()
+// worker 线程（`-j`）也加载这个文件：它只跑 runSerial，不进 main、不印指纹
+if (WT.isMainThread) {
+  require('./stamp.js').printOnExit()
+  main()
+} else {
+  workerLoop()
+}

@@ -466,6 +466,7 @@ node tools/md-sim/fingerprint.js 源码有没有动过（模拟器是手写副�
 node tools/md-sim/smoke.js       每件技能（含原型）真开几局，抓「跑到就崩」（约 12 秒）
 node tools/md-sim/anchors.js     开跑一批数之前：14 格锚点逐位比，红了 = 模拟器变了、旧数先别用（约 3 分钟；有意改了再 --save）
 node tools/md-sim/slots.js <key> 一件技能一次量 A / 5 / K / ♥ 四个槽 + 斜率提示 + 按公式的价（点数类、顺子类的新件默认用它）
+node tools/md-sim/sim.js quick <key>   设计阶段粗量：4000 局 + 4 线程 + 基线缓存，约 12 秒（slots.js 加 --quick 同理）；上架前补满 20000
 ```
 
 > `sim.js` 每次跑完在输出**最后一行**印「代码指纹：rules.js md5 · ai.js md5 · 旋钮」（`stamp.js`）——
