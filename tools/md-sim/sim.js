@@ -2263,7 +2263,9 @@ function printDraftTagDiag() {
   // 【锢咒】/【禁锢】〔2026-11-19〕：贴了几张、推了几张（主动 / 全禁锢 / 强制）、推上去对上几次、送给对方几张
   // 【缚咒】/【拘束】〔2026-11-24〕
   const bd0 = R.PROTO_STAT.bind
-  if (bd0 && bd0.fires > 0) console.log('\n  ---- 诊断：【缚咒】/【拘束】（BIND_SHED=' + (process.env.BIND_SHED === '0' ? '0' : '1') + '）----\n    发动 ' + bd0.fires + ' 次 · 贴拘束 ' + bd0.tagged + ' 张 · 挡下问抢 ' + bd0.blocked + ' 次')
+  if (bd0 && (bd0.fires > 0 || bd0.fires2 > 0)) console.log('\n  ---- 诊断：【缚咒】/【拘束】（BIND_SHED=' + (process.env.BIND_SHED === '0' ? '0' : '1') + '）----\n    缚咒发动 ' + bd0.fires + ' 次（展示 ' + (bd0.shown || 0) + ' 张）· 贴拘束 ' + bd0.tagged + ' 张 · 缚心发动 ' + (bd0.fires2 || 0) + ' 次、贴 ' + (bd0.tagged2 || 0) + ' 张 · 挡下问抢 ' + bd0.blocked + ' 次')
+  const cl0 = R.PROTO_STAT.corrlock
+  if (cl0 && cl0.fires > 0) console.log('  ---- 诊断：〈corrlock〉发动 ' + cl0.fires + ' · 置 0 ' + cl0.zeroed + ' · 新贴禁锢 ' + cl0.locked + ' · 没得腐蚀 ' + cl0.none)
   const lk0 = R.PROTO_STAT.lock
   if (lk0 && (lk0.fires > 0 || lk0.pushes > 0)) console.log('\n  ---- 诊断：【锢咒】/【禁锢】（LOCK_AI=' + (process.env.LOCK_AI || 'eager') + '）----\n    发动 ' + lk0.fires + ' 次（抽到 ' + lk0.drawn + '）· 展示 ' + lk0.shown + ' 张 · 贴上 ' + lk0.tagged + ' 张（其中 J ' + lk0.tagJ + '）· 强制推 ' + lk0.forced
     + ' · 推牌共 ' + lk0.pushes + ' 张（对上 ' + lk0.pushHit + ' 次、送给对方 ' + lk0.pushGave + ' 张）· 主动推 ' + lk0.vol + ' · 全禁锢推 ' + lk0.stuck + ' · 牌库空跳过 ' + lk0.stuckNoDeck)
@@ -3500,7 +3502,7 @@ function printTailDiag() {
   const ps = R.PROTO_STAT.pileswap
   if (ps && ps.fires > 0) console.log('  诊断：〈pileswap〉发动 ' + ps.fires + ' 次 · 进攻换（钓中那张换到堆底）' + ps.attack + ' 次、平均多收 ' + (ps.attack ? (ps.attackGain / ps.attack).toFixed(2) : '-') + ' 张 · 防守换 ' + ps.defend + ' 次 · 不换 ' + ps.none + ' 次')
   const im = R.PROTO_STAT.impulse
-  if (im && im.fires > 0) console.log('  诊断：〈impulse〉发动 ' + im.fires + ' 次 · 贴【冲动】' + im.tagged + ' 张（其中 J ' + im.jack + '）· 被逼着打出 ' + im.forcedPlays + ' 张')
+  if (im && im.fires > 0) console.log('  诊断：〈impulse〉发动 ' + im.fires + ' 次 · 贴【冲动】' + im.tagged + ' 张（其中 J ' + im.jack + '）· 被逼着打出 ' + im.forcedPlays + ' 张 · 非冲动牌本来抢得到、被【冲动】挡下 ' + (im.stealBlocked || 0) + ' 次')
   const fr = R.PROTO_STAT.fragile
   if (fr && fr.fires > 0) console.log('  诊断：〈fragfoe〉发动 ' + fr.fires + ' 次 · 贴【脆弱】' + fr.tagged + ' 张 · 被置 0 ' + fr.zeroed + ' 张 · 没被置 0 就打出去 ' + fr.playedSafe + ' 张')
   const shk = R.PROTO_STAT.shrink

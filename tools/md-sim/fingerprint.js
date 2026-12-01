@@ -245,9 +245,17 @@ const CONSTS = [
 
 const cache = {}
 
+// 〔2026-11-24〕ap-fishing.uvue 的纯函数 / 常量 / 类型搬到了 ap-core.uts（工程债「拆分」第一阶段）——
+//   读 ap-fishing.uvue 时把 ap-core.uts 接在后面，WATCH 里的名字不管搬没搬都找得到（哈希按正文算，搬家不改哈希）
+const SPLIT_PARTS = { 'ap-fishing.uvue': ['ap-core.uts'] }
 function read(file) {
   if (!cache[file]) {
-    cache[file] = fs.readFileSync(path.join(ROOT, file), 'utf8')
+    let t = fs.readFileSync(path.join(ROOT, file), 'utf8')
+    for (const extra of SPLIT_PARTS[file] || []) {
+      const p = path.join(ROOT, extra)
+      if (fs.existsSync(p)) t += '\n' + fs.readFileSync(p, 'utf8')
+    }
+    cache[file] = t
   }
   return cache[file]
 }

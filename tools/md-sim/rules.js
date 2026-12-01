@@ -1755,11 +1755,22 @@ const SKILLS = [
   // 【寂灭】〔2026-11-24 用户定上架；名字代起；原型〈pilezero〉，台账二百五十三 / 二百五十三·乙 / 二百五十五〕「堆上的牌（包括它）都置 0；1 张手牌带上【收零】」
   //   结算在 protoOnLand（〈bottomzero〉那一段前面）。PZ_PICK：offslot（默认 = 点数最小、但不贴在会触发它的牌上；玩家自己挑，真人会避开载体）| min（照策反 zeroKeyTag）| max
   { key: 'pilezero', name: '寂灭' },
+  // 【幻彩】〔2026-11-25 用户定上架；名字代起〕「查看对方手牌，选择 1 种颜色的手牌带上【通配】；1 张手牌带上【顺子匹配】」—— 结算在让流那一段后面
+  { key: 'giftwild', name: '幻彩' },
   // 【缚咒】〔2026-11-24 用户定上架；名字代起；原型 md-sim-s 的〈temper〉（原名【节制】），台账二百五十八 / 二百五十八·甲 / 二百五十九〕
   //   「对方手牌都带上【拘束】」。【拘束】= 手里有拘束牌就不能抢牌（stealTryCore 开头那道闸）。现有手牌全贴、新摸的不带、离手就摘（dropLeaveTags）。
   //   持有人打法（BIND_SHED，默认开）：手里有拘束牌时先清 —— 钓得着照常收，钓不着时先拿拘束牌当饵（holdStateOf 把不带拘束的牌标成屯）。
   //   用户定量法：对方只按真人会做的应对量（「不用不懂得清的作参照」），所以这条默认开；BIND_SHED=0 是不清那一档
+  //〈corrlock〉〔2026-11-23 · 用户要评价「【腐蚀】，对方全部置 0 的手牌带上【禁锢】」〕CL_NOLOCK=1 = 只有【腐蚀】（对照）；CL_ONE=1 = 只锁这一次被腐蚀的那张；CL_VIEW=1 = 看过再挑
+  //   〔2026-11-24 从私有副本 md-sim-f4 并回（清副本，工程债第 6 项）；用户说过「可以加入游戏」，版本还没定〕
+  { key: 'corrlock', name: '〈corrlock〉' },
   { key: 'bindall', name: '缚咒' },
+  //   〔同日 用户定换效果「盲选对方 1 张手牌带上【拘束】；可以展示同颜色的手牌，每展示 1 张再盲选 1 张带上【拘束】」（台账二百六十一 / 二百六十四）：
+  //     同颜色没写参照物 = 自己挑颜色 → AI 挑手里张数多的那色、全展示；贴 1 + 展示张数（盲选）。BIND_OLD=1 复现「对方手牌都带上【拘束】」〕
+  // 【缚心】〔2026-11-24 用户定上架；名字代起；原型 md-sim-s 的〈bindcombo〉BC_MODE=traitor，台账二百六十 / 二百六十四〕
+  //   「盲选对方 1 张手牌带上【拘束】和【叛变】」。持有人照 BIND_SHED 先清拘束牌 —— 那张同时是叛变牌，先清 = 认下「剩下的手牌全部置 0」：
+  //   实测这是他最好的应对（照常出牌 +5.23、尽量不打叛变牌 +10.61，先清 +3.52；台账二百六十四），所以量法取它
+  { key: 'bindtraitor', name: '缚心' },
   // 〈traitorzero〉〔2026-11-02 · 用户要评价〕对方 1 张手牌带上【叛变】（照策反 traitorFor），自己 1 张手牌带上【收零】（照回蚀 zeroKeyTag）
   // 〔2026-11-03 并进【策反】（用户定）—— 这个原型留着当对照，跟现行策反逐位同一件事〕
   { key: 'traitorzero', name: '〈traitorzero〉' },
@@ -2577,7 +2588,7 @@ const SK = {
   RANGETAG: skAt('rangetag'),
   BETRAY: skAt('betray'),
   TURNCOAT: skAt('turncoat'),
-  TRAITOR: skAt('traitor'), TRAITORHUE: skAt('traitorhue'), STEALCUT: skAt('stealcut'), HANDCOPY: skAt('handcopy'), LOCKHUE: skAt('lockhue'), BINDALL: skAt('bindall'), PILEZERO: skAt('pilezero'),
+  TRAITOR: skAt('traitor'), TRAITORHUE: skAt('traitorhue'), STEALCUT: skAt('stealcut'), HANDCOPY: skAt('handcopy'), LOCKHUE: skAt('lockhue'), BINDALL: skAt('bindall'), CORRLOCK: skAt('corrlock'), BINDTRAITOR: skAt('bindtraitor'), PILEZERO: skAt('pilezero'), GIFTWILD: skAt('giftwild'),
   TRAITORZERO: skAt('traitorzero'),
   FETCHJ: skAt('fetchj'),
   JSUB: skAt('jsub'),
@@ -5418,8 +5429,20 @@ function roleCover(role) {
   if (role < 0 || role >= DRAW_ROLES.length) return 0
   const slots = DRAW_ROLES[role].slots
   let n = 0
+  // 〔2026-11-25 指纹核对补上：照源码 roleCover 的【归十】【半月】两段〕
+  const sp = DRAW_ROLES[role].special
   for (let i = 0; i < slots.length; i++) {
     n += slotCover(slots[i])
+    const labels = slotLabels(slots[i])
+    // 【归十】：10 槽多管 Q、K 那 8 张
+    if (sp === SP.TENS && labels.indexOf('10') >= 0) n += 8
+    // 【半月】：A 槽多 4 张（牌面 2），2 ~ 6 槽各多 8 张，7 以上不多
+    if (sp === SP.HALFALSO) {
+      for (let k = 0; k < labels.length; k++) {
+        if (labels[k] === 'A') n += 4
+        else if (['2', '3', '4', '5', '6'].indexOf(labels[k]) >= 0) n += 8
+      }
+    }
   }
   return n
 }
@@ -7544,7 +7567,9 @@ function impulseTag(G, side) {
     tag(at)
     return
   }
-  tag(free[randInt(G.rng, free.length)])
+  // IMP_N〔2026-11-23 · 用户「对方 N 张手牌带上【冲动】」〕：盲选 N 张（默认 1 = 一百五十八那一版）
+  const n = parseInt(process.env.IMP_N || '1', 10)
+  for (let t = 0; t < n && free.length > 0; t++) tag(free.splice(randInt(G.rng, free.length), 1)[0])
 }
 function fragileSweep(G) {
   // 〈fragall〉庄家规矩〔2026-11-16 · 「玩家手牌都带上【脆弱】」做成庄家角色技〕：玩家手里每一张都算带【脆弱】（新摸的也是）
@@ -8590,12 +8615,23 @@ function doSlotTag(G, side) {
 // 跟 `tagOwnHand(G, other, n)` 的分野只有一处，而那一处是必需的：
 // 两个标签要落在**同一批牌**上（用户原话「对方 N 张手牌带上
 // 【通配】【推牌】」），而分两次调用会挑到不同的牌
-function doGift(G, side, n, list) {
+// opts〔2026-11-25 加，【幻彩】用〕：{ wild, surge, color } 覆盖 GIFT_WILD / GIFT_SURGE / GIFT_COLOR 那三个全局旋钮（不传 = 照旧读全局，让流那几档逐位不变）。
+//   color = true：看过他的手牌挑一种颜色，只贴那种颜色的（挑非 J 张数多的那种，平手挑红；失去花色的没有颜色，不贴）
+function doGift(G, side, n, list, opts) {
   const other = side === ME ? FOE : ME
   const hand = G.hands[other]
+  const giftWild = opts ? opts.wild : GIFT_WILD
+  const giftSurge = opts ? opts.surge : GIFT_SURGE
   let done = 0
+  let col
+  if (opts ? opts.color : process.env.GIFT_COLOR === 'pick') {
+    let r = 0, b = 0
+    for (const c of hand) { if (c.rank === JACK) continue; const x = isRedSuit(c.suit); if (x === true) r++; else if (x === false) b++ }
+    col = r >= b
+  }
   for (let i = 0; i < hand.length && done < n; i++) {
     const c = hand[i]
+    if (col !== undefined && isRedSuit(c.suit) !== col) continue
     // J 照 doSurgeTag 排掉（它那条路也排 J）。
     // ⚠ 这儿**跟 `tagOwnHand` 有一处分野**：那个不排 J。排掉是有意的 ——
     //   J 本来就通吃，贴通配等于没贴，而推牌那条路会直接早退。
@@ -8614,13 +8650,13 @@ function doGift(G, side, n, list) {
     //   所以那一档的行为逐位不变。第一行只在 `GIFT_WILD=0` 时起作用，
     //   那一档本来就没有旧数
     if (list.indexOf(c) >= 0) continue
-    if (GIFT_WILD && G.wildTag.indexOf(c) >= 0) continue
+    if (giftWild && G.wildTag.indexOf(c) >= 0) continue
     // 另一件也送过的不重送（`pair tagdraft chaingift` 那种跑法下
     // 两条路会挑到同一张）
     if (list !== G.giftHand && G.giftHand.indexOf(c) >= 0) continue
     if (list !== G.dgiftHand && G.dgiftHand.indexOf(c) >= 0) continue
-    if (GIFT_WILD) G.wildTag.push(c)
-    if (GIFT_SURGE) G.surgeHand.push(c)
+    if (giftWild) G.wildTag.push(c)
+    if (giftSurge) G.surgeHand.push(c)
     // 诊断清单在这儿写，**不在调用处事后扫一遍** ——
     // 事后扫「对手手里带通配的」会把别的来源贴的也算进来
     list.push(c)
@@ -11227,6 +11263,9 @@ function freezePayTry(G, side, ai, forced) {
   st.gainSum += frozenEst - bestFree
 }
 function isFrozen(G, card) {
+  // 〈redonly〉庄家规矩〔2026-11-23 · 用户：「玩家只能打出红色手牌，当手牌都是黑色时，需要全部展示才可以打出」〕：玩家手里有红牌时，非红的牌打不出（抢牌同样）；
+  //   一张红牌都没有时不卡（全部明置那一下在回合循环里做 —— 只是情报，模拟器 AI 不读）。失去花色的牌不算红
+  if (G.foeRules && G.foeRules.indexOf('redonly') >= 0 && G.hands[ME].indexOf(card) >= 0 && isRedSuit(card.suit) !== true && G.hands[ME].some(function (c) { return isRedSuit(c.suit) === true })) return true
   // 【禁锢】：带它的手牌打不出、不能拿去抢（出牌 / 抢牌 / playableCount 都读这一口）
   if (G.lock && G.lock.has(card)) return true
   // 〈impulse〉【冲动】：手里有带【冲动】的牌时，不带的那些这一手打不出（接冻结那条现成的路 —— 出牌 / 抢牌 / playableCount 都读它）
@@ -13153,7 +13192,15 @@ function stealTryCore(G, side, myCount, myLo, myHi) {
     //   **不是【结冰】**。两个关键词在 CLAUDE.md 里专门警告过别搞混：
     //   【结冰】那张照样打得出去，而且「手里带它的牌打出去时，
     //   这一手收牌不受【结冰】影响」—— 拿它来挡才是漏读那半句。
-    if (isFrozen(G, c)) continue
+    // 〈impulse〉诊断 / 量具〔2026-11-23 · 用户「有冲动牌时不能用非冲动牌抢牌，这部分量到了吗」〕：
+    //   impBlk = 这张**只是**被【冲动】挡住（手里另有冲动牌、它自己不带）。照常挡（默认），但继续算它能收几张，记「本来抢得到」几次；
+    //   IMP_STEAL=0 = 抢牌时【冲动】不管（量这一半值多少）
+    const impBlk = G.impulse && G.impulse.size > 0 && !G.impulse.has(c) && G.hands[foe].some(function (x) { return G.impulse.has(x) })
+    if (isFrozen(G, c)) {
+      let other = true
+      if (impBlk) { const f2 = G.impulse; G.impulse = null; other = isFrozen(G, c); G.impulse = f2 }
+      if (other) continue
+    }
     // 【暗牌】拿着它的人看不见这张能收几张 → 不拿它抢（双方都是 —— 〈darkdraw〉会把暗牌塞给任意一方）
     if (isDark(G, foe, c)) continue
     const sk = skillsOf(G, foe, c)
@@ -13195,6 +13242,11 @@ function stealTryCore(G, side, myCount, myLo, myHi) {
     if (burnBaitPenalty(G, foe, c, sk, at >= 0 ? at : 0, n) > 0) { PROTO_STAT.burnmark.baitStealSkip++; continue }
     // 〈nosteal〉机制 d：带它的牌不能拿去抢牌（诊断：本来抢得到的那几次）
     if (G.noSteal && G.noSteal.has(c)) { if (n > myCount) PROTO_STAT.nosteal.blocked++; continue }
+    if (impBlk) {
+      const ist = PROTO_STAT.impulse
+      if (n > myCount) ist.stealBlocked = (ist.stealBlocked || 0) + 1
+      if (process.env.IMP_STEAL !== '0') continue
+    }
     if (n > myCount) over++
     if (n > bestN) { bestN = n; best = i }
   }
@@ -13953,6 +14005,7 @@ function suitKeyAnchor(G, card, at, side) {
 // 顺子匹配（flowHand）不摘** —— 于是零递 / 回蚀 / 传顺 / 连咏贴的标签跟着牌换了主人还能用
 //（`flowTagOn` / `draftTagOn` / `zeroKey` 都不查归属）。重复摘没有副作用，所以调用处原有的几行留着
 function dropLeaveTags(G, card) {
+  if (G.noSteal) G.noSteal.delete(card)
   if (G.bind) G.bind.delete(card)
   if (G.lock) G.lock.delete(card)
   if (G.nest) G.nest.delete(card)
@@ -16987,10 +17040,38 @@ function bindAllFor(G, side) {
   const st = bindStat()
   st.fires++
   if (!G.bind) G.bind = new Set()
-  for (const c of G.hands[side === ME ? FOE : ME]) if (!G.bind.has(c)) { G.bind.add(c); st.tagged++ }
+  const foe = side === ME ? FOE : ME
+  if (process.env.BIND_OLD === '1') {
+    for (const c of G.hands[foe]) if (!G.bind.has(c)) { G.bind.add(c); st.tagged++ }
+    return
+  }
+  // 现行：1 + 展示同颜色张数（自己挑颜色 = 张数多的那色；失去花色的不算红也不算黑；打出的这张已经离手）
+  let red = 0, black = 0
+  for (const c of G.hands[side]) { const r = isRedSuit(c.suit); if (r === true) red++; else if (r === false) black++ }
+  const n = 1 + Math.max(red, black)
+  st.shown = (st.shown || 0) + n - 1
+  const free = G.hands[foe].filter(function (c) { return !G.bind.has(c) })
+  for (let q = 0; q < n && free.length > 0; q++) { const c = free.splice(randInt(G.rng, free.length), 1)[0]; G.bind.add(c); st.tagged++ }
+}
+// 【缚心】：盲选对方 1 张（还没带拘束、也没带叛变的）同时贴【拘束】和【叛变】（叛变照策反 traitorFor 的记法）
+function bindTraitorFor(G, side) {
+  const st = bindStat()
+  st.fires2 = (st.fires2 || 0) + 1
+  if (!G.bind) G.bind = new Set()
+  if (!G.traitor) G.traitor = new Map()
+  const foe = side === ME ? FOE : ME
+  const free = G.hands[foe].filter(function (c) { return !G.bind.has(c) && !G.traitor.has(c) })
+  if (free.length === 0) return
+  const c = free[randInt(G.rng, free.length)]
+  G.bind.add(c)
+  G.traitor.set(c, side)
+  if (!G.traitorAt) G.traitorAt = new Map()
+  G.traitorAt.set(c, G.stat.plays[foe])
+  st.tagged2 = (st.tagged2 || 0) + 1
 }
 function afterPlay(G, side, skills, played, ai) {
   if (has(skills, SK.BINDALL)) bindAllFor(G, side)
+  if (has(skills, SK.BINDTRAITOR)) bindTraitorFor(G, side)
   if (has(skills, SK.LOCKHUE)) lockHueFor(G, side, played)
   if (played && played.rank !== JACK && has(skills, SK.PILESWAP)) pileSwapFor(G, side, played, skills)
   if (has(skills, SK.RANGEMATCH)) rangeMatchFor(G, side, played, skills)
@@ -17013,6 +17094,9 @@ function afterPlay(G, side, skills, played, ai) {
     const foe = side === ME ? FOE : ME
     const hand = G.hands[foe]
     G.noSteal = G.noSteal || new Set()
+    // NOSTEAL_N〔2026-11-23 · 用户「【怠惰】：此牌无法参与抢牌；技能：对方 N 张手牌带上【怠惰】」〕：贴 N 张（默认 1 = 第六十几节那一版）
+    const nsN = parseInt(process.env.NOSTEAL_N || '1', 10)
+    for (let t = 0; t < nsN; t++) {
     const pool = []
     for (let k = 0; k < hand.length; k++) if (!G.noSteal.has(hand[k])) pool.push(k)
     if (pool.length > 0) {
@@ -17027,6 +17111,7 @@ function afterPlay(G, side, skills, played, ai) {
       G.noSteal.add(hand[at])
       st.tagged++
       if (hand[at].rank === JACK) st.jack++
+    }
     }
   }
   if (has(skills, SK.TOJACK)) {
@@ -18450,6 +18535,33 @@ function afterPlay(G, side, skills, played, ai) {
   // 【迷雾】〔2026-11-16 用户定换效果〕「【腐蚀】，展示跟堆底同颜色的手牌：每展示 1 张，此牌的效果再发动 1 次」（原型〈zerorepeat〉ZR_REF=color ZR_DRAW=1，台账一百七十三·丙）。
   //   一共腐蚀 1 + 同颜色张数 次，每次重新盲选（corrodePool）。堆底 = 那时的 G.pile[0]（它已落堆，堆空过就是它自己）；失去花色没有颜色（isRedSuit 回 NaN）。
   //   MURK_MODE=old 复现旧版「对方抽 1 张牌，之后盲选对方 2 张手牌明置置 0」（走下面 drawzero blind 那一段）。诊断口 PROTO_STAT.murk
+  if (has(skills, SK.CORRLOCK)) {
+    const st = PROTO_STAT.corrlock = PROTO_STAT.corrlock || { fires: 0, zeroed: 0, locked: 0, none: 0 }
+    st.fires++
+    const other = side === ME ? FOE : ME
+    const pool = corrodePool(G, side)
+    if (pool.length === 0) st.none++
+    else {
+      let at = pool[randInt(G.rng, pool.length)]
+      // CL_VIEW=1〔2026-11-23 · 用户「查看对方手牌，选择 1 张腐蚀且禁锢」〕：看过再挑（照新回蚀：J > 他现在钓得中的 > 点数最大），配 CL_ONE=1
+      if (process.env.CL_VIEW === '1') {
+        const oh = G.hands[other]
+        at = -1
+        for (const i of pool) if (oh[i].rank === JACK) { at = i; break }
+        if (at < 0) for (const i of pool) if (canCatch(G, oh[i], other)) { at = i; break }
+        if (at < 0) { let hv = -1; for (const i of pool) { const v = Math.max.apply(null, cardVals(oh[i]).concat([0])); if (v > hv) { hv = v; at = i } } }
+      }
+      const c = G.hands[other][at]
+      doDead(G, side, at, true)
+      if (isZero(c)) { st.zeroed++; G.seen[other][at] = true }
+      // CL_ONE=1〔2026-11-23 · 用户「【腐蚀】，并且【禁锢】」〕：只锁这一次被腐蚀的那张
+      if (process.env.CL_ONE === '1' && isZero(c)) { if (!G.lock) G.lock = new Set(); if (!G.lock.has(c)) { G.lock.add(c); st.locked++ } }
+    }
+    if (process.env.CL_NOLOCK !== '1' && process.env.CL_ONE !== '1') {
+      if (!G.lock) G.lock = new Set()
+      for (const c of G.hands[other]) if (isZero(c) && !G.lock.has(c)) { G.lock.add(c); st.locked++ }
+    }
+  }
   if (has(skills, SK.MURK) && process.env.MURK_MODE !== 'old') {
     const st = PROTO_STAT.murk = PROTO_STAT.murk || { fires: 0, reps: 0, zeroed: 0 }
     st.fires++
@@ -20616,6 +20728,13 @@ function protoOnLand(G, side, skills, card, ai) {
     // 〔自检：`FLOW_TAG=0 GIFT_N=0` 该是精确 0.00 —— 技能什么都不做〕
     if (FLOW_TAG && doFlowTag(G, side)) st.tagged++
     if (GIFT_N > 0) st.gifted += doGift(G, side, GIFT_N, G.giftHand)
+  }
+  // 【幻彩】〔2026-11-25 用户定上架；名字代起；原型 = 让流 GIFT_COLOR=pick GIFT_N=99 GIFT_SURGE=0，台账二百六十二 / 二百六十三〕
+  //   「查看对方手牌，选择 1 种颜色的手牌带上【通配】；1 张手牌带上【顺子匹配】」—— 钥匙照让流 doFlowTag（衔咏那套，挑法笨 = 下限），通配照 doGift
+  if (has(skills, SK.GIFTWILD)) {
+    const st = PROTO_STAT.chaingift
+    if (doFlowTag(G, side)) st.tagged++
+    st.gifted += doGift(G, side, 99, G.giftHand, { wild: true, surge: false, color: true })
   }
   // ---- 〈槽钥〉：打出的牌触发技能槽后，给 1 张手牌贴匹配〔2026-10-29〕----
   //
@@ -24287,6 +24406,8 @@ function playGame(opts, ai) {
     // 【冻结】解冻代价（FREEZE_PAY，默认关）：出牌前先决定要不要让对方挑走 1 张换解冻
     for (let fi = 0; fi < G.hands[side].length; fi++) if (isFrozen(G, G.hands[side][fi])) PROTO_STAT.freeze.frozenTurns++
     freezePayTry(G, side, ai, false)
+    // 〈redonly〉手里一张红牌都没有：全部明置（诊断：卡住几回合 / 全黑几回合）
+    if (side === ME && G.foeRules && G.foeRules.indexOf('redonly') >= 0 && G.hands[ME].length > 0) { const ro = PROTO_STAT.redonly = PROTO_STAT.redonly || { turns: 0, blocked: 0, allBlack: 0 }; ro.turns++; const hh = G.hands[ME]; const anyRed = hh.some(function (c) { return isRedSuit(c.suit) === true }); if (!anyRed) { ro.allBlack++; for (let i = 0; i < hh.length; i++) G.seen[ME][i] = true } else if (hh.some(function (c) { return isRedSuit(c.suit) !== true })) ro.blocked++ }
     // 【禁锢】持有人出牌前先决定要不要推牌（LOCK_AI）
     if (lockVoluntary(G, side)) { passTurn(G, side); continue }
     let index = ai.pickCard(G, side)

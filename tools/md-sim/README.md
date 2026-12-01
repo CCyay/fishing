@@ -210,6 +210,7 @@ esbuild / tsc 能把 `.uts` 的类型注解剥掉给 node 用；而对局规则�
 | 庄家估「这一手能收几张」（`harvestCount`）**不算**燃烧扫堆、冰雷 | `harvestCount` 多算 `burnSweepCount` / `bombReady` 两项〔2026-10-30 登记〕 | 模拟器那两项的注释写明是故意的（AI 要看得见「这一手会把整堆烧走 / 引爆」，不然那两族量出来是 AI 笨的数）。09da522 时就这样，一直没进这张表 |
 | `rankOwner : number[]`（一个点数格一件技能） | `rankOwner` **+ `rankOwner2`** 两张平行表 | **模拟器领先源码**〔2026-10-28〕——【共鸣歌者】重做要「一个点数槽装 2 件」（用户定稿），这是规则层的结构改动。模拟器先接上量数（`twin` 字段 + `TWIN_SLOT` 旋钮 + 原型卡 `riggertwin`），**源码一个字都还没动**。照【磁钩】那条先例：差异是真的，但方向是「副本在前」，别倒着「修」模拟器 |
 | **没有【上牌区】**〔2026-11-05 用户定「去掉上牌区」：`boardZone` / `takeFromBoard` / `boardPlayable` / `foePickBoard` / `playFor` 的 `fromBoard` 参数、规则面板那一行全删了〕 | `G.boardZone`、`canAct` 认它、`BOARD_TEST` / `BOARD_HOLD` 旋钮、原型〈boardself〉〈boardfoe〉〈fadeboard〉都还在 | **没有任何现行技能往里放牌** —— 默认跑动下区恒空、那几条分支一次也不走，所以两边行为一致。留着是因为三件原型还挂在它上面（另一个会话 11-05 还在量〈boardfoe〉）；要撤得连原型一起撤，见台账 |
+| `noteHardCatch` / `hardGoal`（困难模式的角色解锁目标：亡灵术士「用 0 点牌收到牌」、赤红女巫「♥ 牌收牌 N 次」…）〔2026-11-25 登记〕 | 没有 | 存档 / 进度计数，不进结算。照 `shelled()` 那条 |
 
 ### 三个「积压漂移」核对完了，都不是漂移〔2026-10-16〕
 
@@ -396,6 +397,26 @@ X 就是干净的 **0.00**。
 >
 > 这一次是 `all` 发现的 —— 单件量的时候看不出来，一上全表就对不上。
 > **那是跑全表的一个额外价值：交叉验证。**
+
+### fingerprint 核对：基准 2026-11-03 → 2026-11-25（工程债第 2 项）
+
+工具：`node fingerprint-audit.js 2649092~1 [函数名…]` —— 拿基准提交的源码跟现在逐函数比（只列代码行 + 新出现的带日期注释），
+先用基准哈希自检（0 处不过，说明 `2649092~1` 就是 `baseline.json` 那一版）。报红 32 个函数 + 1 个常量 + 三张表。
+
+| 改动 | 来源 | 模拟器 |
+|---|---|---|
+| 三张表：技能 61 + 常驻特殊技 19 + 角色卡 18 | 11-03 之后上架 / 删掉的那几十件 | 新 key 逐个 grep 过，`rules.js` 都有；`refs.js` 九项全过 |
+| `TIDE_LOOK` 2 → 4 | 观星换成「查看牌库顶 4 张，自定义排序」 | `TIDE_MODE=order`（默认）走 `deckOrderApply(G, ai, 4)`，写死 4；`TIDE_LOOK` 只管旧版 `sink` 那一档 —— **一致** |
+| `catchStart` / `valuesOf` / `skillsOf` / `harvestCount` / `burnStep` / `markChain` / `straight*` / `wadeCount` / `foePickCard` … | 正电 / 引雷 / 静电 / 电镜 / 磁针 / 磁石 / 百变 / 野火 / 半月 / 轻装 / 照花 / 照点 / 暗牌 / 禁锢 / 拘束等新机制 | 每件上架时都在模拟器里量过价；对应的 `G.*` 状态和函数都在 |
+| 一大批 `- hasTrigger(…, SK_已删)` | 删技能的死分支（11-25 用 `tools/dead-strip.js` 清掉 395 行） | 模拟器那边 `SK.X = SK_GONE`，分支留着也不跑 |
+| `drawFor` 里【拣色】【送红】【弃厄】三条常驻 | 常驻特殊技 | `colorredraw` / `redgift` / `zhandgive` 都在 |
+| `hasSpecial` 的【照镜】【禁咒】庄家规矩（还有 `valuesOf` 的【素映】、`foeKnows` 的【催王】） | 庄家规矩 | `foeRules` 的 `mirror` / `ban` / `blankmirror` / `jimpulse` 都在 |
+| `roleCover` 多算【归十】【半月】 | 两张角色卡 | **原先没跟上** —— 11-25 补了（只影响 `sim.js` 打印的「盖住几张」，不进结算） |
+| `noteHardCatch` | 困难模式的角色解锁目标计数 | 没有 —— 存档 / 进度，不进结算（加进上面「有意的差异」表） |
+| 一批文案（择饵 → 择符、走水 → 噬底、过闸 → 征收…） | 改名 | 不涉及 |
+
+另外 11-24 起 `ap-fishing.uvue` 的纯函数搬进了 `ap-core.uts`（工程债第 4 项），`fingerprint.js` 的 `SPLIT_PARTS`
+把两个文件拼起来再找函数 —— 所以搬家本身不会报红；新拆出别的模块时往那张表里加一行。
 
 ### 「在场效果」和「存着的值」必须是两个函数（焦壳逼出来的）
 

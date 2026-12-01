@@ -17,16 +17,6 @@ tools/md-sim/crlf-fix.js
 # 〔2026-11-06 用户定「ignore 不推送的」〕量测输出也有**整个目录**的形状（`tools/md-sim/out-<什么>/`，一次一批），
 # 上面两条只认单个 .txt，挡不住目录 —— 而目录里还有 .js 副本（比如 out-align/rules.pre-patch.js）。
 tools/md-sim/out-*/
-# 模拟器的私用副本：另一个会话同时改 tools/md-sim 时，量数改在这儿跑（不进仓库）
-tools/md-sim-b/
-tools/md-sim-c/
-tools/md-sim-e/
-tools/md-sim-g/
-tools/md-sim-s/
-tools/md-sim-d/
-tools/md-sim-f/
-tools/md-sim-f2/
-tools/md-sim-f3/
-tools/md-sim-f4/
-tools/md-sim-hue/
-tools/md-sim-f5/
+# 模拟器的私用副本（tools/md-sim-<名字>/）：另一个会话同时改 tools/md-sim 时，量数改在这儿跑（不进仓库）。
+# 〔2026-11-24〕旧的 12 个副本已清：原始输出和原型补丁在 tools/md-sim-archive/（见那儿的 README.md）。通配写法 = 新开副本不用再加行
+tools/md-sim-*/
